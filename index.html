@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>🎙️ 同声传译</title>
+<style>
+  :root {
+    --bg: #0f0f1a;
+    --surface: #1a1a2e;
+    --surface2: #16213e;
+    --accent: #e94560;
+    --accent-dim: rgba(233, 69, 96, 0.15);
+    --text: #e8e8e8;
+    --text-dim: #888;
+    --text-en: #ffffff;
+    --text-zh: #7ec8e3;
+    --text-zh-interim: #5a9eb5;
+    --border: #1a1a3e;
+    --radius: 12px;
+    --radius-sm: 8px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh; min-height: 100dvh;
+    display: flex; flex-direction: column;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none; user-select: none;
+    overflow-x: hidden;
+  }
+
+  /* Header */
+  header {
+    padding: 14px 18px; background: var(--surface2);
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 10;
+  }
+  header h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+  .header-right { display: flex; align-items: center; gap: 10px; }
+  .status-pill {
+    font-size: 12px; font-weight: 600; padding: 4px 12px;
+    border-radius: 20px; background: #222; color: #666;
+    transition: all 0.3s;
+  }
+  .status-pill.active {
+    background: var(--accent); color: #fff;
+    animation: pillPulse 2s ease-in-out infinite;
+  }
+  @keyframes pillPulse {
+    0%,100% { box-shadow: 0 0 0 0 rgba(233,69,96,0.4); }
+    50% { box-shadow: 0 0 0 8px rgba(233,69,96,0); }
+  }
+  .status-dot { width:10px;height:10px;border-radius:50%;background:#444;transition:background .3s; }
+  .status-dot.on { background:#4eff4e;box-shadow:0 0 8px rgba(78,255,78,.5); }
+
+  /* Banner */
+  .banner {
+    margin: 12px 16px 0; padding: 10px 14px;
+    border-radius: var(--radius-sm); font-size: 13px; line-height: 1.5;
+    display: none;
+  }
+  .banner.warn { background:rgba(255,193,7,.1); border:1px solid rgba(255,193,7,.3); color:#ffc107; }
+  .banner.error { background:rgba(233,69,96,.1); border:1px solid rgba(233,69,96,.3); color:#e94560; }
+
+  /* Subtitle */
+  .subtitle-container {
+    flex:1; display:flex; flex-direction:column; justify-content:center;
+    padding: 20px 16px; gap: 12px; min-height: 35vh;
+  }
+  .en-box, .zh-box {
+    padding: 18px 16px; border-radius: var(--radius);
+    transition: all 0.25s; word-break: break-word;
+    line-height: 1.5; position: relative; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+  }
+  .en-box {
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 28px; font-weight: 600; color: var(--text-en);
+    min-height: 70px;
+  }
+  .en-box.has-text { border-color: #2a2a5e; }
+  .en-box .interim { color: #aaa; }
+
+  .zh-box {
+    background: var(--accent-dim);
+    border: 1px solid rgba(233,69,96,.2);
+    font-size: 22px; min-height: 60px;
+    transition: opacity 0.2s, color 0.3s;
+  }
+  .zh-box.flash { animation: flashIn .4s ease-out; }
+  .zh-box.interim-translation { color: var(--text-zh-interim); opacity: 0.7; font-style: italic; }
+  .zh-box.final-translation { color: var(--text-zh); opacity: 1; font-style: normal; }
+
+  @keyframes flashIn {
+    0% { background:rgba(233,69,96,.35); transform:scale(1.02); }
+    100% { background:var(--accent-dim); transform:scale(1); }
+  }
+  .placeholder-text { color: #444; font-style: italic; }
+
+  /* Translating dots */
+  .translating-inline { display:inline-flex; gap:4px; margin-left:6px; vertical-align:middle; }
+  .translating-inline span { width:5px;height:5px;background:var(--text-zh);border-radius:50%;animation:dotBounce 1.2s infinite; }
+  .translating-inline span:nth-child(2){animation-delay:.2s}
+  .translating-inline span:nth-child(3){animation-delay:.4s}
+  @keyframes dotBounce {
+    0%,60%,100%{opacity:.2;transform:translateY(0)}
+    30%{opacity:1;transform:translateY(-6px)}
+  }
+
+  /* Controls */
+  .controls { padding: 0 16px 16px; display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn {
+    border: none; border-radius: 30px; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: all 0.2s;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn:active { transform: scale(0.95); }
+  .btn-big { padding: 16px 36px; min-width: 140px; font-size: 17px; }
+  .btn-start { background: var(--accent); color: #fff; box-shadow: 0 4px 16px rgba(233,69,96,.3); }
+  .btn-stop { background: #444; color: #fff; }
+  .btn-ghost {
+    background: transparent; border: 1px solid var(--border);
+    color: var(--text-dim); padding: 10px 18px; font-size: 14px;
+  }
+
+  /* Lang row */
+  .lang-row {
+    display:flex;align-items:center;justify-content:center;gap:8px;
+    padding: 0 16px 8px; font-size:13px; color:var(--text-dim);
+  }
+  .lang-row select {
+    background:var(--surface);color:var(--text-zh);
+    border:1px solid var(--border);border-radius:var(--radius-sm);
+    padding:6px 10px;font-size:13px;outline:none;
+  }
+
+  /* History */
+  .history-section {
+    border-top:1px solid var(--border);background:var(--surface);
+    flex-shrink:0; max-height:35vh; display:flex; flex-direction:column;
+  }
+  .history-header {
+    padding:12px 16px;display:flex;justify-content:space-between;align-items:center;
+    position:sticky;top:0;background:var(--surface);z-index:2;
+  }
+  .history-header h3 {
+    font-size:13px;color:var(--text-dim);text-transform:uppercase;
+    letter-spacing:1.5px;font-weight:600;
+  }
+  .history-list { overflow-y:auto; padding:0 12px 12px; flex:1; }
+  .history-item {
+    padding:10px 12px;margin-bottom:6px;
+    background:rgba(22,33,62,.5);border-radius:var(--radius-sm);
+    border-left:3px solid var(--border);position:relative;
+    animation:slideUp .3s ease-out;
+  }
+  @keyframes slideUp {
+    from{opacity:0;transform:translateY(12px)}
+    to{opacity:1;transform:translateY(0)}
+  }
+  .history-item .hi-en { font-size:14px;color:#ddd;margin-bottom:3px;line-height:1.4;padding-right:50px; }
+  .history-item .hi-zh { font-size:13px;color:var(--text-zh);line-height:1.4; }
+  .history-item .hi-time { font-size:10px;color:#555;position:absolute;top:8px;right:10px; }
+  .history-empty { text-align:center;color:#444;padding:24px;font-size:14px; }
+
+  /* Toast */
+  .toast {
+    position:fixed;bottom:80px;left:50%;
+    transform:translateX(-50%) translateY(100px);
+    background:#333;color:#fff;padding:10px 24px;border-radius:24px;
+    font-size:14px;font-weight:600;pointer-events:none;
+    transition:transform .3s ease-out;z-index:100;white-space:nowrap;
+  }
+  .toast.show { transform:translateX(-50%) translateY(0); }
+
+  /* Translation backend indicator */
+  .backend-tag {
+    font-size:10px; padding:2px 8px; border-radius:10px;
+    background:rgba(126,200,227,.15); color:var(--text-zh);
+    margin-left:8px; display:none;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🎙️ 同声传译</h1>
+  <div class="header-right">
+    <span class="backend-tag" id="backendTag"></span>
+    <span class="status-pill" id="statusPill">待机</span>
+    <div class="status-dot" id="statusDot"></div>
+  </div>
+</header>
+
+<div class="banner warn" id="bannerFileProto">
+  ⚠️ 请通过 HTTP 服务器打开此页面！<br>
+  当前 file:// 协议下麦克风无法使用。<br>
+  <strong>运行 python server.py 然后用浏览器打开</strong>
+</div>
+<div class="banner error" id="bannerNoServer">
+  ⚠️ 翻译服务未连接 — 请先运行 <strong>python server.py</strong> 启动本地服务器
+</div>
+
+<div class="lang-row">
+  <span>识别语言</span>
+  <select id="langSelect" onchange="onLangChange()">
+    <option value="en-US">English (US)</option>
+    <option value="en-GB">English (UK)</option>
+    <option value="zh-CN">中文普通话</option>
+    <option value="ja-JP">日本語</option>
+    <option value="ko-KR">한국어</option>
+  </select>
+</div>
+
+<div class="subtitle-container">
+  <div class="en-box" id="enBox">
+    <span class="placeholder-text">点击下方按钮开始监听...</span>
+  </div>
+  <div class="zh-box" id="zhBox">
+    <span class="placeholder-text">实时翻译将显示在这里</span>
+  </div>
+</div>
+
+<div class="controls">
+  <button class="btn btn-big btn-start" id="toggleBtn" onclick="toggleListening()">
+    🎤 开始监听
+  </button>
+  <button class="btn btn-ghost" onclick="clearHistory()">🗑️ 清空</button>
+  <button class="btn btn-ghost" onclick="exportHistory()">📋 导出</button>
+</div>
+
+<div class="history-section">
+  <div class="history-header">
+    <h3>📝 对话记录 <span id="historyCount" style="color:#555">(0)</span></h3>
+    <button class="btn btn-ghost" style="padding:6px 14px;font-size:12px;" onclick="copyLast()">复制上句</button>
+  </div>
+  <div class="history-list" id="historyList">
+    <div class="history-empty">开始监听后，翻译记录会显示在这里</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════
+// 状态管理
+// ═══════════════════════════════════════════
+let isListening = false;
+let recognition = null;
+let finalBuffer = [];
+let history = [];
+let isTranslating = false;
+let translationSeq = 0;        // 请求序列号，防止乱序
+let interimTranslateTimer = null;
+let lastRecognizedText = '';   // 当前已识别的全部文本（finals + interim）
+
+// DOM 引用
+const $enBox = document.getElementById('enBox');
+const $zhBox = document.getElementById('zhBox');
+const $toggleBtn = document.getElementById('toggleBtn');
+const $statusPill = document.getElementById('statusPill');
+const $statusDot = document.getElementById('statusDot');
+const $historyList = document.getElementById('historyList');
+const $historyCount = document.getElementById('historyCount');
+const $bannerFile = document.getElementById('bannerFileProto');
+const $bannerNoServer = document.getElementById('bannerNoServer');
+const $backendTag = document.getElementById('backendTag');
+const $toast = document.getElementById('toast');
+const $langSelect = document.getElementById('langSelect');
+
+// 翻译接口（由本地 server.py 提供，同目录下）
+const TRANSLATE_API = '/api/translate';
+
+// ═══════════════════════════════════════════
+// 初始化
+// ═══════════════════════════════════════════
+function init() {
+  // 检测 file:// 协议
+  if (window.location.protocol === 'file:') {
+    $bannerFile.style.display = 'block';
+  }
+
+  // 自动检测本地服务器 → 有则优先用，无则 MyMemory 直连
+  detectServer();
+
+  loadHistory();
+}
+
+async function detectServer() {
+  try {
+    const resp = await fetch(TRANSLATE_API + '?text=test&from=en&to=zh-CN', {
+      signal: AbortSignal.timeout(2000)
+    });
+    if (resp.ok) {
+      useLocalServer = true;
+      $bannerNoServer.style.display = 'none';
+      console.log('✓ 检测到本地翻译服务器，优先使用');
+      return;
+    }
+  } catch(e) {}
+  // 无本地服务器，用 MyMemory 直连（手机上也能用）
+  useLocalServer = false;
+  $bannerNoServer.style.display = 'none';
+  console.log('ℹ 使用 MyMemory 直连翻译（无需本地服务器）');
+}
+
+// ═══════════════════════════════════════════
+// Toast 提示
+// ═══════════════════════════════════════════
+let toastTimer;
+function showToast(msg) {
+  clearTimeout(toastTimer);
+  $toast.textContent = msg;
+  $toast.classList.add('show');
+  toastTimer = setTimeout(() => $toast.classList.remove('show'), 2000);
+}
+
+// ═══════════════════════════════════════════
+// 语音识别
+// ═══════════════════════════════════════════
+function getRecognition() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return null;
+  const rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = $langSelect.value;
+  rec.maxAlternatives = 1;
+  return rec;
+}
+
+function startRecognition() {
+  if (!getRecognition()) {
+    showToast('❌ 浏览器不支持语音识别，请用 Chrome');
+    return;
+  }
+  try { recognition = getRecognition(); }
+  catch(e) { showToast('❌ 无法初始化语音识别'); return; }
+
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const result = event.results[i];
+      if (result.isFinal) {
+        const text = result[0].transcript.trim();
+        if (text) finalBuffer.push(text);
+      } else {
+        interim += result[0].transcript;
+      }
+    }
+
+    // 构建当前完整文本
+    const allFinal = finalBuffer.join(' ');
+    lastRecognizedText = allFinal + (interim ? ' ' + interim : '');
+    updateEnDisplay(allFinal, interim);
+
+    if (finalBuffer.length > 0) {
+      // 有新的 final 结果 → 立即翻译所有 final 文本
+      clearTimeout(interimTranslateTimer);
+      scheduleFinalTranslation(allFinal.trim());
+    } else if (interim.trim().length > 1) {
+      // 只有 interim → 实时迭代翻译（600ms 防抖）
+      scheduleInterimTranslation(lastRecognizedText.trim());
+    }
+  };
+
+  recognition.onspeechend = () => {
+    // 说话暂停 → 翻译当前 final 文本
+    if (finalBuffer.length > 0) {
+      clearTimeout(interimTranslateTimer);
+      scheduleFinalTranslation(finalBuffer.join(' ').trim());
+    }
+  };
+
+  recognition.onerror = (event) => {
+    if (event.error === 'not-allowed') {
+      showToast('❌ 请允许麦克风权限');
+    }
+  };
+
+  recognition.onend = () => {
+    if (isListening) {
+      setTimeout(() => {
+        if (isListening) {
+          try { recognition.start(); } catch(e) {}
+        }
+      }, 300);
+    }
+  };
+
+  try { recognition.start(); }
+  catch(e) { showToast('❌ 启动失败，请刷新重试'); }
+}
+
+function stopRecognition() {
+  if (recognition) {
+    try { recognition.stop(); } catch(e) {}
+    recognition = null;
+  }
+  clearTimeout(interimTranslateTimer);
+  // 冲刷未翻译的 final 文本
+  if (finalBuffer.length > 0) {
+    scheduleFinalTranslation(finalBuffer.join(' ').trim(), true);
+  }
+}
+
+function updateEnDisplay(allFinal, interim) {
+  if (allFinal || interim) {
+    let html = '';
+    if (allFinal) html += escapeHTML(allFinal);
+    if (interim) html += ` <span class="interim">${escapeHTML(interim)}</span>`;
+    $enBox.innerHTML = html;
+    $enBox.classList.add('has-text');
+  } else {
+    $enBox.innerHTML = '<span class="placeholder-text">正在听...</span>';
+    $enBox.classList.remove('has-text');
+  }
+}
+
+// ═══════════════════════════════════════════
+// 实时迭代翻译
+// ═══════════════════════════════════════════
+
+// 翻译 interim 文本（实时迭代，600ms 防抖）
+function scheduleInterimTranslation(text) {
+  clearTimeout(interimTranslateTimer);
+  if (text.length < 2) return;
+  interimTranslateTimer = setTimeout(async () => {
+    const seq = ++translationSeq;
+    const zh = await translateText(text);
+    if (seq !== translationSeq) return; // 被更新的请求覆盖
+    if (zh && !zh.startsWith('翻译')) {
+      showInterimTranslation(zh);
+    }
+  }, 500);
+}
+
+// 翻译 final 文本（立即执行，加入历史）
+function scheduleFinalTranslation(text, forceHistory) {
+  translationSeq++; // 取消所有 pending 的 interim 翻译
+  clearTimeout(interimTranslateTimer);
+  if (text.length < 2) return;
+
+  // 去重：相同文本不重复翻译
+  if (!forceHistory && finalBuffer.length === 0) return;
+
+  isTranslating = true;
+  $zhBox.innerHTML = '翻译中<span class="translating-inline"><span></span><span></span><span></span></span>';
+  $zhBox.className = 'zh-box';
+
+  (async () => {
+    const zh = await translateText(text);
+    isTranslating = false;
+    showFinalTranslation(zh);
+    if (zh && !zh.startsWith('翻译')) {
+      addHistory(text, zh);
+      // 震动反馈
+      if (navigator.vibrate) navigator.vibrate(25);
+    }
+    // 清空 buffer
+    finalBuffer = [];
+    lastRecognizedText = '';
+  })();
+}
+
+function showInterimTranslation(zh) {
+  $zhBox.textContent = zh;
+  $zhBox.className = 'zh-box interim-translation';
+}
+
+function showFinalTranslation(zh) {
+  $zhBox.textContent = zh;
+  $zhBox.className = 'zh-box final-translation';
+  // 闪现动画
+  $zhBox.classList.remove('flash');
+  void $zhBox.offsetWidth;
+  $zhBox.classList.add('flash');
+}
+
+// ═══════════════════════════════════════════
+// 翻译 API — 双后端：本地 server.py 优先 → MyMemory 直连后备
+// ═══════════════════════════════════════════
+const MYMEMORY_API = 'https://api.mymemory.translated.net/get';
+let useLocalServer = false;  // 运行时自动检测
+
+async function translateText(text) {
+  if (text.length < 2) return '';
+  const srcLang = $langSelect.value.startsWith('zh') ? 'zh-CN' : 'en';
+  const tgtLang = srcLang === 'zh-CN' ? 'en' : 'zh-CN';
+
+  // 优先尝试本地服务器（如果有的话）
+  if (useLocalServer) {
+    const result = await tryLocalServer(text, srcLang, tgtLang);
+    if (result) return result;
+    // 本地服务器挂了，切回直连
+    useLocalServer = false;
+    $bannerNoServer.style.display = 'none';
+  }
+
+  // MyMemory 直连（不需要电脑，手机上也能用）
+  return await tryMyMemoryDirect(text, srcLang, tgtLang);
+}
+
+async function tryLocalServer(text, srcLang, tgtLang) {
+  try {
+    const url = TRANSLATE_API +
+      '?text=' + encodeURIComponent(text) +
+      '&from=' + srcLang +
+      '&to=' + tgtLang;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    if (data.text) {
+      $backendTag.textContent = data.backend || '本地';
+      $backendTag.style.display = 'inline';
+      return data.text;
+    }
+    return null;
+  } catch(e) {
+    return null; // 静默失败，切换直连
+  }
+}
+
+async function tryMyMemoryDirect(text, srcLang, tgtLang) {
+  try {
+    const pair = srcLang + '|' + tgtLang;
+    const url = MYMEMORY_API + '?q=' + encodeURIComponent(text) + '&langpair=' + pair;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!resp.ok) {
+      if (resp.status === 429) {
+        return '翻译额度已用完，请稍后再试';
+      }
+      return '翻译失败 (HTTP ' + resp.status + ')';
+    }
+    const data = await resp.json();
+    const translated = data?.responseData?.translatedText;
+    if (translated && translated.trim()) {
+      $backendTag.textContent = 'MyMemory';
+      $backendTag.style.display = 'inline';
+      return translated.trim();
+    }
+    return '翻译结果为空';
+  } catch(e) {
+    console.error('MyMemory 直连失败:', e.message);
+    return '翻译失败 — 请检查网络连接';
+  }
+}
+
+// ═══════════════════════════════════════════
+// 开始/停止
+// ═══════════════════════════════════════════
+function toggleListening() {
+  if (isListening) {
+    isListening = false;
+    stopRecognition();
+    $toggleBtn.textContent = '🎤 开始监听';
+    $toggleBtn.className = 'btn btn-big btn-start';
+    $statusPill.textContent = '待机';
+    $statusPill.classList.remove('active');
+    $statusDot.classList.remove('on');
+  } else {
+    isListening = true;
+    finalBuffer = [];
+    lastRecognizedText = '';
+    $enBox.innerHTML = '<span class="placeholder-text">正在听...</span>';
+    $toggleBtn.textContent = '⏹ 停止监听';
+    $toggleBtn.className = 'btn btn-big btn-stop';
+    $statusPill.textContent = '监听中';
+    $statusPill.classList.add('active');
+    $statusDot.classList.add('on');
+    startRecognition();
+  }
+}
+
+function onLangChange() {
+  if (isListening) {
+    stopRecognition();
+    startRecognition();
+  }
+}
+
+// ═══════════════════════════════════════════
+// 历史记录
+// ═══════════════════════════════════════════
+function addHistory(en, zh) {
+  const item = {
+    en, zh,
+    time: new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  };
+  history.unshift(item);
+  if (history.length > 200) history.pop();
+  saveHistory();
+  renderHistory();
+}
+
+function renderHistory() {
+  if (history.length === 0) {
+    $historyList.innerHTML = '<div class="history-empty">开始监听后，翻译记录会显示在这里</div>';
+    $historyCount.textContent = '(0)';
+    return;
+  }
+  $historyCount.textContent = `(${history.length})`;
+  $historyList.innerHTML = history.slice(0, 50).map((item, i) => `
+    <div class="history-item" onclick="copyItem(${i})">
+      <span class="hi-time">${item.time}</span>
+      <div class="hi-en">${escapeHTML(item.en)}</div>
+      <div class="hi-zh">${escapeHTML(item.zh)}</div>
+    </div>
+  `).join('');
+}
+
+function copyItem(idx) {
+  copyToClipboard(`${history[idx].en}\n${history[idx].zh}`);
+  showToast('✅ 已复制');
+}
+
+function copyLast() {
+  if (history.length === 0) { showToast('暂无记录'); return; }
+  copyToClipboard(`${history[0].en}\n${history[0].zh}`);
+  showToast('✅ 已复制');
+}
+
+function clearHistory() {
+  if (history.length === 0) return;
+  if (confirm('确定清空所有对话记录？')) {
+    history = []; saveHistory(); renderHistory();
+    showToast('已清空');
+  }
+}
+
+function exportHistory() {
+  if (history.length === 0) { showToast('暂无记录可导出'); return; }
+  const date = new Date().toLocaleDateString('zh-CN');
+  let text = `同声传译记录 - ${date}\n${'='.repeat(40)}\n\n`;
+  for (const item of [...history].reverse()) {
+    text += `[${item.time}]\nEN: ${item.en}\nZH: ${item.zh}\n\n`;
+  }
+  copyToClipboard(text);
+  showToast('✅ 已复制全部记录到剪贴板');
+}
+
+// ═══════════════════════════════════════════
+// 持久化
+// ═══════════════════════════════════════════
+function saveHistory() {
+  try { localStorage.setItem('interpreter_v2_history', JSON.stringify(history)); } catch(e) {}
+}
+function loadHistory() {
+  try {
+    const data = localStorage.getItem('interpreter_v2_history');
+    if (data) history = JSON.parse(data);
+  } catch(e) { history = []; }
+  renderHistory();
+}
+
+// ═══════════════════════════════════════════
+// 工具函数
+// ═══════════════════════════════════════════
+function copyToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+}
+function fallbackCopy(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.left = '-9999px';
+  document.body.appendChild(ta); ta.focus(); ta.select();
+  try { document.execCommand('copy'); } catch(e) {}
+  document.body.removeChild(ta);
+}
+function escapeHTML(str) {
+  const div = document.createElement('div'); div.textContent = str; return div.innerHTML;
+}
+
+// 空格键快捷开关
+document.addEventListener('keydown', (e) => {
+  if (e.key === ' ' && e.target === document.body && !e.repeat) {
+    e.preventDefault(); toggleListening();
+  }
+});
+
+init();
+</script>
+</body>
+</html>
